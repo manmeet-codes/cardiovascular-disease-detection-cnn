@@ -1,0 +1,82 @@
+body {
+    margin: 0;
+    background: #f3f4f6;
+    color: #1f2937;
+    font: 1rem/1.5 system-ui, sans-serif;
+}
+
+header, footer {
+    padding: 1.5rem;
+    text-align: center;
+}
+
+header, button {
+    background: #0f766e;
+    color: white;
+}
+
+h1, h2 {
+    margin: 0;
+}
+
+main {
+    max-width: 54rem;
+    margin: auto;
+    padding: 1rem;
+}
+
+section {
+    padding: 1.5rem;
+    margin-top: 1.5rem;
+    border-radius: 0.5rem;
+    background: white;
+}
+
+form {
+    display: grid;
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.clinical {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
+
+input, select, button {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.65rem;
+    border: 1px solid #9ca3af;
+    border-radius: 0.3rem;
+    font: inherit;
+}
+
+button {
+    grid-column: 1 / -1;
+    width: fit-content;
+    border: none;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #115e59;
+}
+
+.score {
+    display: grid;
+    grid-template-columns: 6rem 1fr 5rem;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+meter {
+    width: 100%;
+}
+
+[role="alert"] {
+    color: #991b1b;
+}
+
+[role="status"] {
+    color: #115e59;
+}
