@@ -1,84 +1,79 @@
-from flask import Flask, render_template, request
-import numpy as np
-from PIL import Image
+from functools import lru_cache
+
 import joblib
-import tensorflow as tf
+import numpy as np
+from flask import Flask, render_template, request
+from werkzeug.exceptions import RequestEntityTooLarge
+
+import clinical
+import ecg
 
 app = Flask(__name__)
-
-# Load models
-cnn_model = tf.keras.models.load_model('model/cnn_model.h5')
-lr_model = joblib.load('model/best_lr.pkl')
-
-# Class labels
-classes = ["abnormal", "history_mi", "mi", "normal"]
+app.config.update(MAX_CONTENT_LENGTH=8 * 1024 * 1024, MAX_FORM_PARTS=16)
+app.jinja_env.globals["limits"] = clinical.LIMITS
 
 
-@app.route('/', methods=['GET', 'POST'])
+@lru_cache(maxsize=1)
+def clinical_model():
+    return joblib.load(clinical.MODEL_PATH)
+
+
+@lru_cache(maxsize=1)
+def cnn_model():
+    from tensorflow.keras.models import load_model
+
+    return load_model(ecg.MODEL_PATH, compile=False)
+
+
+@app.after_request
+def protect_response(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Content-Security-Policy"] = "default-src 'self'; frame-ancestors 'none'; form-action 'self'"
+    return response
+
+
+@app.errorhandler(RequestEntityTooLarge)
+def too_large(error):
+    return render_template("index.html", error="Submit one image with a total request size under 8 MB."), 413
+
+
+def predict_ecg(pixels):
+    scores = cnn_model()(pixels[None, ...], training=False).numpy()[0]
+    if scores.shape != (len(ecg.CLASSES),) or not np.isfinite(scores).all():
+        raise ValueError("Invalid ECG scores")
+    label = ecg.LABELS[ecg.CLASSES[scores.argmax()]]
+    confidences = dict(zip(ecg.LABELS.values(), scores * 100))
+    return render_template("index.html", cnn_prediction=label, confidences=confidences)
+
+
+@app.route("/", methods=["GET", "POST"])
 def index():
-    cnn_prediction = None
-    confidences = None
-    lr_prediction = None
+    if request.method == "GET":
+        return render_template("index.html")
+    if request.content_length and request.content_length > app.config["MAX_CONTENT_LENGTH"]:
+        raise RequestEntityTooLarge()
 
-    if request.method == 'POST':
+    try:
+        if request.files:
+            if request.form or set(request.files) != {"image"} or len(request.files.getlist("image")) != 1:
+                raise ValueError("Submit exactly one ECG image or one clinical form.")
+            pixels = ecg.read_image(request.files["image"].stream)
+        else:
+            frame = clinical.clinical_input(request.form)
+    except ValueError as error:
+        return render_template("index.html", error=str(error)), 400
 
-        # ECG Image Prediction
-        if 'image' in request.files:
-            file = request.files['image']
-
-            if file and file.filename != '':
-                img = Image.open(file).convert('RGB')
-                img = img.resize((256, 128))
-
-                img_array = np.array(img) / 255.0
-                img_array = np.expand_dims(img_array, axis=0)
-
-                prediction = cnn_model.predict(img_array)[0]
-                predicted_class = np.argmax(prediction)
-
-                cnn_prediction = classes[predicted_class].replace("_", " ").title()
-
-                confidences = {
-                    classes[i].replace("_"," ").title(): round(float(prediction[i]) * 100, 2)
-                    for i in range(len(classes))
-                }
-
-        # Clinical Data Prediction
-        elif all(k in request.form for k in [
-            'age','height','weight','gender','ap_hi','ap_lo',
-            'cholesterol','gluc','smoke','alco','active'
-        ]):
-
-            try:
-                user_input = [
-                    float(request.form.get('age')),
-                    float(request.form.get('height')),
-                    float(request.form.get('weight')),
-                    float(request.form.get('gender')),
-                    float(request.form.get('ap_hi')),
-                    float(request.form.get('ap_lo')),
-                    float(request.form.get('cholesterol')),
-                    float(request.form.get('gluc')),
-                    float(request.form.get('smoke')),
-                    float(request.form.get('alco')),
-                    float(request.form.get('active'))
-                ]
-
-                prediction = lr_model.predict([user_input])[0]
-
-                lr_prediction = "Cardiovascular Disease Risk" if prediction == 1 else "Healthy"
-
-            except Exception as e:
-                lr_prediction = f"Error: {str(e)}"
-
-    return render_template(
-        'index.html',
-        cnn_prediction=cnn_prediction,
-        confidences=confidences,
-        classes=classes,
-        lr_prediction=lr_prediction
-    )
+    try:
+        if request.files:
+            return predict_ecg(pixels)
+        prediction = clinical_model().predict(frame)[0]
+        result = "Cardiovascular disease risk" if prediction == 1 else "No cardiovascular disease risk flagged"
+        return render_template("index.html", lr_prediction=result)
+    except Exception:
+        app.logger.exception("Model inference failed")
+        return render_template("index.html", error="This prediction is temporarily unavailable."), 503
 
 
-if __name__ == '__main__':
-    app.run(debug=True)
+if __name__ == "__main__":
+    app.run(debug=False)

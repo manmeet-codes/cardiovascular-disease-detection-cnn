@@ -1,9 +1,9 @@
-flask
-numpy
-pandas
-scikit-learn
-tensorflow
-keras
-pillow
-opencv-python
-matplotlib
+Flask>=3.1,<4
+gunicorn>=23; platform_system != "Windows"
+joblib>=1.5,<2
+matplotlib>=3.9,<4
+numpy>=2,<3
+pandas>=2.2,<4
+Pillow>=11.3,<14
+scikit-learn==1.9.1
+tensorflow==2.22.1
