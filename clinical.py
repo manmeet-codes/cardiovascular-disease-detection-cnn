@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pandas as pd
-
 ROOT = Path(__file__).resolve().parent
 MODEL_PATH = ROOT / "model" / "best_lr.pkl"
 LIMITS = {
@@ -20,6 +18,10 @@ LIMITS = {
 FEATURES = list(LIMITS)
 
 
+class ClinicalInputError(ValueError):
+    pass
+
+
 def valid_rows(frame):
     valid = frame["ap_hi"] > frame["ap_lo"]
     for field, (low, high) in LIMITS.items():
@@ -31,12 +33,15 @@ def valid_rows(frame):
 
 
 def clinical_input(form):
+    import pandas as pd
+
     if set(form) != set(FEATURES) or any(len(form.getlist(key)) != 1 for key in FEATURES):
-        raise ValueError("Enter each clinical field exactly once.")
+        raise ClinicalInputError("Enter each clinical field exactly once.")
     try:
-        frame = pd.DataFrame([{key: float(form[key]) for key in FEATURES}])
+        values = {key: float(form[key]) for key in FEATURES}
     except ValueError:
-        raise ValueError("Enter a number for every clinical field.") from None
+        raise ClinicalInputError("Enter a number for every clinical field.") from None
+    frame = pd.DataFrame([values])
     if not valid_rows(frame).iat[0]:
-        raise ValueError("Check the field ranges and make sure systolic pressure exceeds diastolic pressure.")
+        raise ClinicalInputError("Check the field ranges and make sure systolic pressure exceeds diastolic pressure.")
     return frame
